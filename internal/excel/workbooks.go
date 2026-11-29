@@ -125,13 +125,13 @@ func GetWorkbookMetadata(path string, includeRanges bool) (*WorkbookMetadata, er
 	for _, sheet := range f.GetSheetList() {
 		item := SheetMetadata{Name: sheet}
 		if includeRanges {
-			rows, cols, sheetRange, err := worksheetBounds(f, sheet)
+			bounds, err := measureWorksheet(f, sheet, true, true)
 			if err != nil {
 				return nil, err
 			}
-			item.Rows = rows
-			item.Cols = cols
-			item.Range = sheetRange
+			item.Rows, item.Cols = bounds.lastRow, bounds.lastCol
+			item.Range = bounds.rangeFrom(1, 1)
+			item.UsedRange = bounds.rangeFrom(bounds.firstCol, bounds.firstRow)
 		}
 		metadata.Sheets = append(metadata.Sheets, item)
 	}
@@ -166,13 +166,13 @@ func DescribeWorkbook(path string, opts DescribeWorkbookOptions) (*WorkbookDescr
 	for _, sheetName := range f.GetSheetList() {
 		sheet := WorkbookSheetDescription{Name: sheetName}
 		if opts.IncludeRanges {
-			rows, cols, sheetRange, err := worksheetBounds(f, sheetName)
+			bounds, err := measureWorksheet(f, sheetName, true, true)
 			if err != nil {
 				return nil, err
 			}
-			sheet.Rows = rows
-			sheet.Cols = cols
-			sheet.Range = sheetRange
+			sheet.Rows, sheet.Cols = bounds.lastRow, bounds.lastCol
+			sheet.Range = bounds.rangeFrom(1, 1)
+			sheet.UsedRange = bounds.rangeFrom(bounds.firstCol, bounds.firstRow)
 		}
 		if opts.IncludeMerged {
 			merged, err := getMergedCellsFromFile(f, sheetName)

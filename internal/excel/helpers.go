@@ -80,63 +80,95 @@ func ensureSheetExists(f *excelize.File, sheetName string) error {
 	return nil
 }
 
-func worksheetDataBounds(f *excelize.File, sheetName string) (int, int, error) {
-	rows, err := f.Rows(sheetName)
-	if err != nil {
-		return 0, 0, err
+// measureWorksheet can also locate the first populated cell for metadata.
+// Callers that only need dimensions avoid examining leading empty cells.
+type sheetExtent struct {
+	firstRow, firstCol, lastRow, lastCol int
+}
+
+func (s *sheetExtent) include(row, col int) {
+	if s.firstRow == 0 || row < s.firstRow {
+		s.firstRow = row
 	}
-	defer func() { _ = rows.Close() }()
-	maxRow, maxCol, rowNumber := 0, 0, 0
-	for rows.Next() {
-		rowNumber++
-		row, err := rows.Columns(excelize.Options{RawCellValue: true})
+	if s.firstCol == 0 || col < s.firstCol {
+		s.firstCol = col
+	}
+	s.lastRow = max(s.lastRow, row)
+	s.lastCol = max(s.lastCol, col)
+}
+
+func measureWorksheet(f *excelize.File, sheet string, findStart, merged bool) (sheetExtent, error) {
+	var extent sheetExtent
+	rows, err := f.Rows(sheet)
+	if err != nil {
+		return extent, err
+	}
+	defer rows.Close()
+	for n := 1; rows.Next(); n++ {
+		values, err := rows.Columns(excelize.Options{RawCellValue: true})
 		if err != nil {
-			return 0, 0, err
+			return extent, err
 		}
-		if len(row) > 0 {
-			maxRow = rowNumber
-			maxCol = max(maxCol, len(row))
+		if len(values) == 0 {
+			continue
+		}
+		extent.include(n, len(values))
+		if findStart {
+			for i := 0; i < extent.firstCol-1 && i < len(values); i++ {
+				used := values[i] != ""
+				if !used {
+					cell, _ := excelize.CoordinatesToCellName(i+1, n)
+					formula, err := f.GetCellFormula(sheet, cell)
+					if err != nil {
+						return extent, err
+					}
+					used = formula != ""
+				}
+				if used {
+					extent.include(n, i+1)
+					break
+				}
+			}
 		}
 	}
 	if err := rows.Error(); err != nil {
-		return 0, 0, err
+		return extent, err
 	}
-	return maxRow, maxCol, nil
+	if merged {
+		cells, err := f.GetMergeCells(sheet)
+		if err != nil {
+			return extent, err
+		}
+		for _, cell := range cells {
+			for _, axis := range []string{cell.GetStartAxis(), cell.GetEndAxis()} {
+				col, row, err := excelize.CellNameToCoordinates(axis)
+				if err != nil {
+					return extent, err
+				}
+				extent.include(row, col)
+			}
+		}
+	}
+	return extent, nil
 }
 
-func worksheetBounds(f *excelize.File, sheetName string) (int, int, string, error) {
-	maxRow, maxCol, err := worksheetDataBounds(f, sheetName)
-	if err != nil {
-		return 0, 0, "", err
+func (s sheetExtent) rangeFrom(col, row int) string {
+	if s.lastCol == 0 || s.lastRow == 0 {
+		return ""
 	}
-	merged, err := f.GetMergeCells(sheetName)
-	if err != nil {
-		return 0, 0, "", err
-	}
-	for _, cell := range merged {
-		_, _, err := excelize.CellNameToCoordinates(cell.GetStartAxis())
-		if err != nil {
-			return 0, 0, "", err
-		}
-		endCol, endRow, err := excelize.CellNameToCoordinates(cell.GetEndAxis())
-		if err != nil {
-			return 0, 0, "", err
-		}
-		if endRow > maxRow {
-			maxRow = endRow
-		}
-		if endCol > maxCol {
-			maxCol = endCol
-		}
-	}
-	if maxRow == 0 || maxCol == 0 {
-		return maxRow, maxCol, "", nil
-	}
-	endCell, err := excelize.CoordinatesToCellName(maxCol, maxRow)
-	if err != nil {
-		return 0, 0, "", err
-	}
-	return maxRow, maxCol, "A1:" + endCell, nil
+	start, _ := excelize.CoordinatesToCellName(col, row)
+	end, _ := excelize.CoordinatesToCellName(s.lastCol, s.lastRow)
+	return start + ":" + end
+}
+
+func worksheetDataBounds(f *excelize.File, sheet string) (int, int, error) {
+	s, err := measureWorksheet(f, sheet, false, false)
+	return s.lastRow, s.lastCol, err
+}
+
+func worksheetBounds(f *excelize.File, sheet string) (int, int, string, error) {
+	s, err := measureWorksheet(f, sheet, false, true)
+	return s.lastRow, s.lastCol, s.rangeFrom(1, 1), err
 }
 
 func inferCellKind(value string) string {

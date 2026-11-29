@@ -6,10 +6,11 @@ type WorkbookMetadata struct {
 }
 
 type SheetMetadata struct {
-	Name  string `json:"name"`
-	Range string `json:"range,omitempty"`
-	Rows  int    `json:"rows,omitempty"`
-	Cols  int    `json:"cols,omitempty"`
+	UsedRange string `json:"used_range,omitempty"`
+	Name      string `json:"name"`
+	Range     string `json:"range,omitempty"`
+	Rows      int    `json:"rows,omitempty"`
+	Cols      int    `json:"cols,omitempty"`
 }
 
 type DescribeWorkbookOptions struct {
@@ -29,6 +30,7 @@ type WorkbookDescription struct {
 }
 
 type WorkbookSheetDescription struct {
+	UsedRange       string                  `json:"used_range,omitempty"`
 	Name            string                  `json:"name"`
 	Range           string                  `json:"range,omitempty"`
 	Rows            int                     `json:"rows,omitempty"`

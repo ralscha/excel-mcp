@@ -170,11 +170,12 @@ type writeDataArgs struct {
 }
 
 type readDataArgs struct {
-	Filepath    string `json:"filepath" jsonschema:"Path to the Excel workbook"`
-	SheetName   string `json:"sheet_name" jsonschema:"Name of the worksheet"`
-	StartCell   string `json:"start_cell,omitempty" jsonschema:"Top-left cell to start reading from"`
-	EndCell     string `json:"end_cell,omitempty" jsonschema:"Optional bottom-right cell to stop reading at"`
-	PreviewOnly bool   `json:"preview_only,omitempty" jsonschema:"Return at most 10 rows"`
+	FirstPopulatedRow bool   `json:"first_populated_row,omitempty" jsonschema:"Return only the first nonempty worksheet row, with its row number and cells"`
+	Filepath          string `json:"filepath" jsonschema:"Path to the Excel workbook"`
+	SheetName         string `json:"sheet_name" jsonschema:"Name of the worksheet"`
+	StartCell         string `json:"start_cell,omitempty" jsonschema:"Top-left cell to start reading from"`
+	EndCell           string `json:"end_cell,omitempty" jsonschema:"Optional bottom-right cell to stop reading at"`
+	PreviewOnly       bool   `json:"preview_only,omitempty" jsonschema:"Return at most 10 rows"`
 }
 
 type filterArgs struct {
@@ -691,6 +692,14 @@ func (tc *toolContext) readDataFromExcel(_ context.Context, _ *mcp.CallToolReque
 	path, err := tc.resolve(args.Filepath)
 	if err != nil {
 		return toolError(err), nil, nil
+	}
+	if args.FirstPopulatedRow {
+		row, err := excel.FirstPopulatedRow(path, args.SheetName)
+		if err != nil {
+			return toolError(err), nil, nil
+		}
+		result, err := jsonResult(row)
+		return result, nil, err
 	}
 	startCell := args.StartCell
 	if startCell == "" {

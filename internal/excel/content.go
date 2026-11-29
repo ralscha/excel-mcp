@@ -51,6 +51,54 @@ func WriteData(path, sheetName string, data []map[string]any, startCell string) 
 	return fmt.Sprintf("wrote %d row(s) to %s!%s", len(data), sheetName, startCell), nil
 }
 
+// FirstRowPreview preserves column positions, including leading empty cells.
+type FirstRowPreview struct {
+	Row   int      `json:"row,omitempty"`
+	Cells []string `json:"cells"`
+}
+
+func FirstPopulatedRow(path, sheet string) (FirstRowPreview, error) {
+	result := FirstRowPreview{Cells: []string{}}
+	f, closeWorkbook, err := openWorkbook(path)
+	if err != nil {
+		return result, err
+	}
+	defer closeWorkbook()
+	rows, err := f.Rows(sheet)
+	if err != nil {
+		return result, err
+	}
+	defer rows.Close()
+	for n := 1; rows.Next(); n++ {
+		cells, err := rows.Columns(excelize.Options{RawCellValue: true})
+		if err != nil {
+			return result, err
+		}
+		if len(cells) > 0 {
+			// Excel can omit cached results for formulas, including header formulas.
+			for i, v := range cells {
+				if v != "" {
+					continue
+				}
+				axis, _ := excelize.CoordinatesToCellName(i+1, n)
+				formula, err := f.GetCellFormula(sheet, axis)
+				if err != nil {
+					return result, err
+				}
+				if formula != "" {
+					cells[i] = "=" + formula
+				}
+			}
+			for _, v := range cells {
+				if v != "" {
+					return FirstRowPreview{Row: n, Cells: cells}, nil
+				}
+			}
+		}
+	}
+	return result, rows.Error()
+}
+
 func ReadData(path, sheetName, startCell, endCell string, previewOnly bool) (*ReadResult, error) {
 	f, closeWorkbook, err := openWorkbook(path)
 	if err != nil {
